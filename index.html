@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>لُعْبَةُ الأَسْنَان</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  text-align: center;
+  background: #f0f8ff;
+  direction: rtl;
+}
+
+h2 {
+  font-size: 28px;
+}
+
+video {
+  width: 300px;
+  border-radius: 10px;
+}
+
+.food {
+  font-size: 50px;
+  margin-top: 10px;
+}
+
+#arabic {
+  font-size: 32px;
+  margin-top: 10px;
+}
+
+#english {
+  font-size: 18px;
+  color: gray;
+}
+
+#result {
+  font-size: 26px;
+  margin-top: 10px;
+}
+
+#explanation {
+  margin-top: 10px;
+  font-size: 18px;
+}
+</style>
+</head>
+
+<body>
+
+<h2>🦷 هَلْ هُوَ صِحِّيّ لِلأَسْنَان؟</h2>
+<p>👈 إِمَالَة يَسَار = صِحِّيّ | 👉 إِمَالَة يَمِين = غَيْرُ صِحِّيّ</p>
+
+<video id="video" autoplay playsinline></video>
+
+<div class="food" id="food"></div>
+<div id="arabic"></div>
+<div id="english"></div>
+
+<div id="result"></div>
+<div id="explanation"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+
+<script>
+// ------------------------------
+// Arabic Vocabulary Data
+// ------------------------------
+const foods = [
+  {
+    emoji:"🍎",
+    ar:"تُفَّاحٌ",
+    en:"Apple",
+    good:true,
+    info_ar:"التُّفَّاحُ يُنَظِّفُ الأَسْنَانَ",
+    info_en:"Apples help clean teeth"
+  },
+  {
+    emoji:"🥛",
+    ar:"حَلِيبٌ",
+    en:"Milk",
+    good:true,
+    info_ar:"الحَلِيبُ يُقَوِّي الأَسْنَانَ",
+    info_en:"Milk makes teeth strong"
+  },
+  {
+    emoji:"🧀",
+    ar:"جُبْنٌ",
+    en:"Cheese",
+    good:true,
+    info_ar:"الجُبْنُ يُحَافِظُ عَلَى الأَسْنَانِ",
+    info_en:"Cheese protects teeth"
+  },
+  {
+    emoji:"🍬",
+    ar:"حَلْوَى",
+    en:"Candy",
+    good:false,
+    info_ar:"الحَلْوَى تُضِرُّ الأَسْنَانَ",
+    info_en:"Candy harms teeth"
+  },
+  {
+    emoji:"🥤",
+    ar:"مَشْرُوبٌ غَازِيٌّ",
+    en:"Soda",
+    good:false,
+    info_ar:"فِيهِ سُكَّرٌ كَثِيرٌ",
+    info_en:"Too much sugar"
+  },
+  {
+    emoji:"🥕",
+    ar:"جَزَرٌ",
+    en:"Carrot",
+    good:true,
+    info_ar:"الجَزَرُ صِحِّيٌّ لِلأَسْنَانِ",
+    info_en:"Carrots are good for teeth"
+  }
+];
+
+let current = 0;
+let answered = false;
+
+// ------------------------------
+// Show Food
+// ------------------------------
+function showFood() {
+  const f = foods[current];
+
+  document.getElementById("food").innerText = f.emoji;
+  document.getElementById("arabic").innerText = f.ar;
+  document.getElementById("english").innerText = f.en;
+
+  document.getElementById("result").innerText = "";
+  document.getElementById("explanation").innerText = "";
+
+  answered = false;
+}
+
+showFood();
+
+// ------------------------------
+// Camera Setup
+// ------------------------------
+const video = document.getElementById('video');
+
+navigator.mediaDevices.getUserMedia({ video: true })
+.then(stream => {
+  video.srcObject = stream;
+});
+
+// ------------------------------
+// Face Mesh Setup
+// ------------------------------
+const faceMesh = new FaceMesh({
+  locateFile: file =>
+    `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+});
+
+faceMesh.setOptions({
+  maxNumFaces: 1,
+  minDetectionConfidence: 0.5,
+  minTrackingConfidence: 0.5
+});
+
+// ------------------------------
+// Head Tilt Detection
+// ------------------------------
+function onResults(results) {
+  if (!results.multiFaceLandmarks || answered) return;
+
+  const lm = results.multiFaceLandmarks[0];
+
+  const leftEye = lm[33];
+  const rightEye = lm[263];
+
+  const dx = rightEye.x - leftEye.x;
+  const dy = rightEye.y - leftEye.y;
+
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+
+  if (angle > 10) {
+    checkAnswer(false); // RIGHT
+  } else if (angle < -10) {
+    checkAnswer(true); // LEFT
+  }
+}
+
+faceMesh.onResults(onResults);
+
+// ------------------------------
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await faceMesh.send({ image: video });
+  },
+  width: 300,
+  height: 200
+});
+camera.start();
+
+// ------------------------------
+// Check Answer
+// ------------------------------
+function checkAnswer(isGoodTilt) {
+  if (answered) return;
+
+  answered = true;
+
+  const f = foods[current];
+  const correct = f.good === isGoodTilt;
+
+  document.getElementById("result").innerText =
+    correct ? "✅ صَحِيح!" : "❌ حَاوِلْ مَرَّةً أُخْرَى";
+
+  document.getElementById("explanation").innerText =
+    f.info_ar + " (" + f.info_en + ")";
+
+  setTimeout(() => {
+    current = (current + 1) % foods.length;
+    showFood();
+  }, 3000);
+}
+</script>
+
+</body>
+</html>
